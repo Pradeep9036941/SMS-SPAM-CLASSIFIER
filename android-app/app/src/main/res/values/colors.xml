@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_dark">#0B1120</color>
+    <color name="card_surface">#141E33</color>
+    <color name="input_surface">#0F172A</color>
+    <color name="border_subtle">#26334D</color>
+    <color name="primary_purple">#8B5CF6</color>
+    <color name="accent_cyan">#38BDF8</color>
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_muted">#94A3B8</color>
+    <color name="spam_text">#FCA5A5</color>
+    <color name="spam_chip_bg">#2E151B</color>
+    <color name="ham_text">#6EE7B7</color>
+    <color name="ham_chip_bg">#0E2923</color>
+</resources>

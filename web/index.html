@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Spam Detection System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="background-glow glow-1"></div>
+    <div class="background-glow glow-2"></div>
+
+    <main class="container">
+        <header class="header">
+            <div class="pill">Java NLP + Naive Bayes Classifier</div>
+            <h1>AI Spam Detection System</h1>
+            <p>Real-time SMS &amp; message threat analysis powered by TF-IDF &amp; Naive Bayes in pure Java</p>
+        </header>
+
+        <section class="metrics-strip" id="metricsStrip" aria-label="Model Performance">
+            <div class="metric-card">
+                <span class="metric-label">Active Model</span>
+                <strong class="metric-value" id="metricModel">--</strong>
+            </div>
+            <div class="metric-card">
+                <span class="metric-label">Accuracy</span>
+                <strong class="metric-value" id="metricAccuracy">--</strong>
+            </div>
+            <div class="metric-card">
+                <span class="metric-label">F1 Score</span>
+                <strong class="metric-value" id="metricF1">--</strong>
+            </div>
+            <div class="metric-card">
+                <span class="metric-label">Dataset Size</span>
+                <strong class="metric-value" id="metricDataset">--</strong>
+            </div>
+        </section>
+
+        <section class="glass-panel">
+            <div class="tabs" role="tablist">
+                <button class="tab-btn active" data-tab="single" role="tab" aria-selected="true">Single Message</button>
+                <button class="tab-btn" data-tab="batch" role="tab" aria-selected="false">Batch Analyzer</button>
+                <button class="tab-btn" data-tab="insights" role="tab" aria-selected="false">Model Insights</button>
+            </div>
+
+            <!-- Single Message Tab -->
+            <div class="tab-panel active" id="tab-single">
+                <div class="samples-bar">
+                    <span class="samples-label">Try sample:</span>
+                    <button type="button" class="sample-chip spam" data-sample="URGENT! You have won a FREE $1,000 gift card. Reply CLAIM now or call 0800-555-0199 to collect your prize!">Spam Prize</button>
+                    <button type="button" class="sample-chip spam" data-sample="Your bank account has been suspended due to unusual login activity. Verify immediately at http://secure-verify-account.example">Phishing Alert</button>
+                    <button type="button" class="sample-chip ham" data-sample="Hey, are we still meeting at 6 PM near the coffee shop? Let me know if you are running late.">Casual Text</button>
+                    <button type="button" class="sample-chip ham" data-sample="Reminder: Your project review meeting is scheduled for tomorrow at 10:30 AM in Conference Room B.">Work Reminder</button>
+                </div>
+
+                <div class="input-group">
+                    <textarea id="messageInput" placeholder="Paste an SMS, notification, or email snippet here to check if it is spam..."></textarea>
+                    <div class="input-meta">
+                        <span id="charCount">0 characters</span>
+                        <button type="button" class="link-btn" id="clearBtn">Clear</button>
+                    </div>
+                </div>
+
+                <button class="btn" id="analyzeBtn" type="button">
+                    <span id="btnText">Analyze Message</span>
+                    <div class="loader" id="loader"></div>
+                </button>
+
+                <div class="error-banner" id="singleError" role="alert"></div>
+
+                <div class="result-container" id="resultContainer">
+                    <div class="result-header">
+                        <div class="result-badge" id="resultBadge">Result</div>
+                        <span class="risk-pill" id="riskPill">Risk: --</span>
+                    </div>
+
+                    <div class="prob-grid">
+                        <div class="prob-box">
+                            <div class="prob-top">
+                                <span>Spam Probability</span>
+                                <strong id="spamProbText">0%</strong>
+                            </div>
+                            <div class="progress-track">
+                                <div class="progress-fill spam-fill" id="spamBar"></div>
+                            </div>
+                        </div>
+                        <div class="prob-box">
+                            <div class="prob-top">
+                                <span>Safe (Ham) Probability</span>
+                                <strong id="hamProbText">0%</strong>
+                            </div>
+                            <div class="progress-track">
+                                <div class="progress-fill ham-fill" id="hamBar"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="signals-section" id="signalsSection">
+                        <h3>Key Signal Tokens</h3>
+                        <p class="signals-subtitle">Words and phrases in your message that influenced the decision:</p>
+                        <div class="signals-list" id="signalsList"></div>
+                    </div>
+                </div>
+
+                <div class="history-section" id="historySection">
+                    <div class="history-header">
+                        <h3>Recent Checks</h3>
+                        <button type="button" class="link-btn" id="clearHistoryBtn">Clear History</button>
+                    </div>
+                    <ul class="history-list" id="historyList"></ul>
+                </div>
+            </div>
+
+            <!-- Batch Analyzer Tab -->
+            <div class="tab-panel" id="tab-batch">
+                <p class="panel-desc">Paste multiple messages (one per line) to classify them together.</p>
+                <div class="input-group">
+                    <textarea id="batchInput" placeholder="Congratulations! You've won a free vacation. Call now!&#10;See you at dinner tonight at 7pm.&#10;URGENT: Verify your OTP immediately to avoid account lock."></textarea>
+                </div>
+                <button class="btn" id="batchAnalyzeBtn" type="button">
+                    <span id="batchBtnText">Analyze Batch</span>
+                    <div class="loader" id="batchLoader"></div>
+                </button>
+                <div class="error-banner" id="batchError" role="alert"></div>
+
+                <div class="batch-results" id="batchResults">
+                    <div class="batch-summary" id="batchSummary"></div>
+                    <div class="table-wrap">
+                        <table class="results-table">
+                            <thead>
+                                <tr>
+                                    <th>Message</th>
+                                    <th>Prediction</th>
+                                    <th>Confidence</th>
+                                    <th>Risk</th>
+                                </tr>
+                            </thead>
+                            <tbody id="batchTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Model Insights Tab -->
+            <div class="tab-panel" id="tab-insights">
+                <p class="panel-desc">Benchmark comparison across classifiers evaluated on the 20% holdout test split.</p>
+                <div class="table-wrap">
+                    <table class="results-table">
+                        <thead>
+                            <tr>
+                                <th>Classifier</th>
+                                <th>Accuracy</th>
+                                <th>Precision</th>
+                                <th>Recall</th>
+                                <th>F1 Score</th>
+                                <th>False Positives</th>
+                            </tr>
+                        </thead>
+                        <tbody id="candidatesTableBody"></tbody>
+                    </table>
+                </div>
+
+                <div class="keywords-grid" id="keywordsGrid">
+                    <div class="keyword-card">
+                        <h4>Top Spam Indicators</h4>
+                        <div class="keyword-tags" id="topSpamTags"></div>
+                    </div>
+                    <div class="keyword-card">
+                        <h4>Top Safe (Ham) Indicators</h4>
+                        <div class="keyword-tags" id="topHamTags"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>

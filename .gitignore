@@ -1,0 +1,20 @@
+# Compiled Java artifacts
+out/
+target/
+*.class
+*.jar
+
+# Data and generated models
+data/
+models/
+
+# Android build artifacts
+android-app/.gradle/
+android-app/local.properties
+android-app/app/build/
+android-app/build/
+
+# IDE
+.vscode/
+.idea/
+*.iml

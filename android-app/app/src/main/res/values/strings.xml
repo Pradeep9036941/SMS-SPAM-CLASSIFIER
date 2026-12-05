@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Spam Detector</string>
+    <string name="header_title">AI Spam Detector</string>
+    <string name="loading_model">Loading offline AI model…</string>
+    <string name="model_load_error">Failed to load offline spam_classifier.ser model.</string>
+    <string name="input_hint">Paste an SMS or message here to analyze…</string>
+    <string name="analyze_button">Analyze Message</string>
+    <string name="clear_button">Clear</string>
+    <string name="verdict_spam">SPAM DETECTED</string>
+    <string name="verdict_safe">SAFE (NOT SPAM)</string>
+    <string name="empty_message_hint">Please enter a message to analyze.</string>
+    <string name="auto_shield_title">Auto SMS Shield</string>
+    <string name="auto_shield_subtitle">Automatically scan incoming SMS offline and alert on spam</string>
+    <string name="sms_permission_denied">SMS permission is required to enable Auto SMS Shield.</string>
+    <string name="auto_shield_enabled_toast">Auto SMS Shield enabled.</string>
+    <string name="auto_shield_disabled_toast">Auto SMS Shield disabled.</string>
+    <string name="notification_channel_name">Spam SMS Alerts</string>
+    <string name="notification_channel_desc">Alerts when incoming SMS messages are classified as spam.</string>
+</resources>
