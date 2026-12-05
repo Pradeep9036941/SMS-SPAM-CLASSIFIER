@@ -1,5 +1,7 @@
 package com.spamdetector.web;
 
+import com.spamdetector.service.FeedbackStore;
+import com.spamdetector.service.RuleAndHistoryStore;
 import com.spamdetector.service.SpamDetectorService;
 import com.spamdetector.util.JsonUtil;
 import com.sun.net.httpserver.Headers;
@@ -27,13 +29,23 @@ public class SpamWebServer {
     private static final int MAX_BATCH_SIZE = 200;
 
     private final SpamDetectorService detector;
+    private final Path dataDir;
+    private final FeedbackStore feedbackStore;
+    private final RuleAndHistoryStore ruleAndHistoryStore;
     private final Path webIndexFile;
     private final Path staticDir;
     private final HttpServer server;
     private final ExecutorService executor;
 
     public SpamWebServer(int port, Path modelDir, Path webDir, Path staticDir) throws IOException {
+        this(port, Path.of("data"), modelDir, webDir, staticDir);
+    }
+
+    public SpamWebServer(int port, Path dataDir, Path modelDir, Path webDir, Path staticDir) throws IOException {
+        this.dataDir = dataDir;
         this.detector = new SpamDetectorService(modelDir);
+        this.feedbackStore = new FeedbackStore(dataDir);
+        this.ruleAndHistoryStore = new RuleAndHistoryStore(dataDir);
         this.webIndexFile = webDir.resolve("index.html");
         this.staticDir = staticDir.normalize();
 
@@ -57,9 +69,11 @@ public class SpamWebServer {
             port = Integer.parseInt(portEnv.trim());
         }
         String modelDir = System.getenv().getOrDefault("SPAM_MODEL_DIR", "models");
+        String dataDir = System.getenv().getOrDefault("SPAM_DATA_DIR", "data");
 
         SpamWebServer webServer = new SpamWebServer(
             port,
+            Path.of(dataDir),
             Path.of(modelDir),
             Path.of("web"),
             Path.of("static")
@@ -88,6 +102,10 @@ public class SpamWebServer {
         server.createContext("/api/metrics", this::handleMetrics);
         server.createContext("/predict", this::handlePredict);
         server.createContext("/predict-batch", this::handlePredictBatch);
+        server.createContext("/api/feedback", this::handleFeedback);
+        server.createContext("/api/retrain", this::handleRetrain);
+        server.createContext("/api/rules", this::handleRules);
+        server.createContext("/api/history", this::handleHistory);
     }
 
     private void handleRootOrStatic(HttpExchange exchange) throws IOException {
@@ -143,6 +161,7 @@ public class SpamWebServer {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", "ok");
         body.put("model_loaded", detector.isReady());
+        body.put("feedback_count", feedbackStore.count());
         sendJson(exchange, 200, body);
     }
 
@@ -169,12 +188,8 @@ public class SpamWebServer {
             return;
         }
 
-        Map<String, Object> payload;
-        try {
-            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            payload = body.isBlank() ? Map.of() : JsonUtil.parseObject(body);
-        } catch (IllegalArgumentException e) {
-            sendJson(exchange, 400, Map.of("error", "Invalid JSON payload."));
+        Map<String, Object> payload = parseJsonBody(exchange);
+        if (payload == null) {
             return;
         }
 
@@ -184,7 +199,10 @@ public class SpamWebServer {
             return;
         }
 
-        sendJson(exchange, 200, detector.predict(message));
+        String sender = payload.get("sender") instanceof String s ? s : "";
+        Map<String, Object> prediction = detector.predict(message, sender, ruleAndHistoryStore);
+        ruleAndHistoryStore.recordHistory(prediction, sender);
+        sendJson(exchange, 200, prediction);
     }
 
     private void handlePredictBatch(HttpExchange exchange) throws IOException {
@@ -197,12 +215,8 @@ public class SpamWebServer {
             return;
         }
 
-        Map<String, Object> payload;
-        try {
-            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            payload = body.isBlank() ? Map.of() : JsonUtil.parseObject(body);
-        } catch (IllegalArgumentException e) {
-            sendJson(exchange, 400, Map.of("error", "Invalid JSON payload."));
+        Map<String, Object> payload = parseJsonBody(exchange);
+        if (payload == null) {
             return;
         }
 
@@ -242,7 +256,114 @@ public class SpamWebServer {
             return;
         }
 
-        sendJson(exchange, 200, detector.predictBatch(messages));
+        sendJson(exchange, 200, detector.predictBatch(messages, ruleAndHistoryStore));
+    }
+
+    private void handleFeedback(HttpExchange exchange) throws IOException {
+        if ("GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 200, Map.of("feedback_count", feedbackStore.count()));
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, Map.of("error", "Method not allowed."));
+            return;
+        }
+
+        Map<String, Object> payload = parseJsonBody(exchange);
+        if (payload == null) {
+            return;
+        }
+
+        Object rawMessage = payload.get("message");
+        Object rawIsSpam = payload.get("is_spam");
+        if (!(rawMessage instanceof String message) || message.trim().isEmpty()) {
+            sendJson(exchange, 400, Map.of("error", "Message cannot be empty."));
+            return;
+        }
+        if (!(rawIsSpam instanceof Boolean isSpam)) {
+            sendJson(exchange, 400, Map.of("error", "Provide 'is_spam' as true or false."));
+            return;
+        }
+
+        feedbackStore.addFeedback(message, isSpam);
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("saved", true);
+        resp.put("feedback_count", feedbackStore.count());
+        sendJson(exchange, 200, resp);
+    }
+
+    private void handleRetrain(HttpExchange exchange) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, Map.of("error", "Method not allowed."));
+            return;
+        }
+
+        try {
+            Map<String, Object> metrics = detector.retrain(dataDir);
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("retrained", true);
+            resp.put("feedback_count", feedbackStore.count());
+            resp.put("metrics", metrics);
+            sendJson(exchange, 200, resp);
+        } catch (Exception e) {
+            sendJson(exchange, 500, Map.of("error", "Retraining failed: " + e.getMessage()));
+        }
+    }
+
+    private void handleRules(HttpExchange exchange) throws IOException {
+        String method = exchange.getRequestMethod();
+        if ("GET".equalsIgnoreCase(method)) {
+            sendJson(exchange, 200, ruleAndHistoryStore.getRules());
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(method)) {
+            sendJson(exchange, 405, Map.of("error", "Method not allowed."));
+            return;
+        }
+
+        Map<String, Object> payload = parseJsonBody(exchange);
+        if (payload == null) {
+            return;
+        }
+
+        String action = payload.get("action") instanceof String a ? a : "add";
+        String type = payload.get("type") instanceof String t ? t : "";
+        String value = payload.get("value") instanceof String v ? v : "";
+
+        try {
+            if ("remove".equalsIgnoreCase(action)) {
+                ruleAndHistoryStore.removeRule(type, value);
+            } else {
+                ruleAndHistoryStore.addRule(type, value);
+            }
+            sendJson(exchange, 200, ruleAndHistoryStore.getRules());
+        } catch (IllegalArgumentException e) {
+            sendJson(exchange, 400, Map.of("error", e.getMessage()));
+        }
+    }
+
+    private void handleHistory(HttpExchange exchange) throws IOException {
+        String method = exchange.getRequestMethod();
+        if ("GET".equalsIgnoreCase(method)) {
+            sendJson(exchange, 200, Map.of("history", ruleAndHistoryStore.getHistory()));
+            return;
+        }
+        if ("DELETE".equalsIgnoreCase(method)) {
+            ruleAndHistoryStore.clearHistory();
+            sendJson(exchange, 200, Map.of("cleared", true));
+            return;
+        }
+        sendJson(exchange, 405, Map.of("error", "Method not allowed."));
+    }
+
+    private Map<String, Object> parseJsonBody(HttpExchange exchange) throws IOException {
+        try {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            return body.isBlank() ? Map.of() : JsonUtil.parseObject(body);
+        } catch (IllegalArgumentException e) {
+            sendJson(exchange, 400, Map.of("error", "Invalid JSON payload."));
+            return null;
+        }
     }
 
     private static void sendJson(HttpExchange exchange, int statusCode, Object payload) throws IOException {

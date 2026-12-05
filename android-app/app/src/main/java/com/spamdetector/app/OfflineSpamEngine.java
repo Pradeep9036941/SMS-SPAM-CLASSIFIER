@@ -3,8 +3,10 @@ package com.spamdetector.app;
 import android.content.Context;
 
 import com.spamdetector.model.NaiveBayesClassifier;
+import com.spamdetector.model.SpamCategoryClassifier;
 import com.spamdetector.model.TfidfVectorizer;
 import com.spamdetector.model.TrainedModelBundle;
+import com.spamdetector.model.UrlPhishingAnalyzer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,28 +41,37 @@ public class OfflineSpamEngine {
         public final String message;
         public final boolean isSpam;
         public final String label;
+        public final String category;
         public final double confidence;
         public final double spamProbability;
         public final double hamProbability;
         public final String riskLevel;
+        public final List<String> urlFindings;
+        public final String ruleOverride;
         public final List<SignalToken> topSignals;
 
         public PredictionResult(
             String message,
             boolean isSpam,
+            String category,
             double confidence,
             double spamProbability,
             double hamProbability,
             String riskLevel,
+            List<String> urlFindings,
+            String ruleOverride,
             List<SignalToken> topSignals
         ) {
             this.message = message;
             this.isSpam = isSpam;
             this.label = isSpam ? "Spam" : "Not Spam";
+            this.category = category;
             this.confidence = confidence;
             this.spamProbability = spamProbability;
             this.hamProbability = hamProbability;
             this.riskLevel = riskLevel;
+            this.urlFindings = Collections.unmodifiableList(urlFindings);
+            this.ruleOverride = ruleOverride;
             this.topSignals = Collections.unmodifiableList(topSignals);
         }
 
@@ -101,6 +112,14 @@ public class OfflineSpamEngine {
     }
 
     public PredictionResult predict(String message) {
+        return predict(message, "", null);
+    }
+
+    public PredictionResult predict(
+        String message,
+        String sender,
+        AndroidRuleAndHistoryStore ruleStore
+    ) {
         String cleaned = message == null ? "" : message.trim();
         if (cleaned.isEmpty()) {
             throw new IllegalArgumentException("Message cannot be empty.");
@@ -111,14 +130,49 @@ public class OfflineSpamEngine {
 
         Map<Integer, Double> vector = vectorizer.transform(cleaned);
         double[] probs = classifier.predictProba(vector);
-        double hamProb = round2(probs[0] * 100.0);
-        double spamProb = round2(probs[1] * 100.0);
+        double hamProb = probs[0] * 100.0;
+        double spamProb = probs[1] * 100.0;
+
+        UrlPhishingAnalyzer.UrlReport urlReport = UrlPhishingAnalyzer.analyze(cleaned);
+        if (urlReport.riskScore() >= 45 && spamProb < 80.0) {
+            spamProb = Math.min(98.5, Math.max(spamProb, 50.0 + urlReport.riskScore() * 0.45));
+            hamProb = Math.max(0.0, 100.0 - spamProb);
+        }
+
+        String ruleOverride = null;
+        if (ruleStore != null) {
+            String matched = ruleStore.matchRule(sender, cleaned);
+            if (matched != null && matched.startsWith("BLOCK:")) {
+                spamProb = 99.0;
+                hamProb = 1.0;
+                ruleOverride = "Blocked rule: " + matched.substring(6);
+            } else if (matched != null && matched.startsWith("ALLOW:")) {
+                spamProb = 1.0;
+                hamProb = 99.0;
+                ruleOverride = "Trusted sender: " + matched.substring(6);
+            }
+        }
+
+        hamProb = round2(hamProb);
+        spamProb = round2(spamProb);
         boolean isSpam = spamProb >= hamProb;
         double confidence = isSpam ? spamProb : hamProb;
         String riskLevel = classifyRisk(spamProb);
+        String category = SpamCategoryClassifier.categorize(cleaned, isSpam, urlReport);
 
         List<SignalToken> signals = extractSignals(vector, vectorizer, classifier, 6);
-        return new PredictionResult(cleaned, isSpam, confidence, spamProb, hamProb, riskLevel, signals);
+        return new PredictionResult(
+            cleaned,
+            isSpam,
+            category,
+            confidence,
+            spamProb,
+            hamProb,
+            riskLevel,
+            urlReport.findings(),
+            ruleOverride,
+            signals
+        );
     }
 
     private static List<SignalToken> extractSignals(

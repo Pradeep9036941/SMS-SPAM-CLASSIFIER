@@ -54,8 +54,11 @@ public class SmsReceiver extends BroadcastReceiver {
         }
 
         try {
-            OfflineSpamEngine engine = OfflineSpamEngine.fromAssets(context.getApplicationContext());
-            OfflineSpamEngine.PredictionResult result = engine.predict(text);
+            Context appCtx = context.getApplicationContext();
+            AndroidRuleAndHistoryStore store = new AndroidRuleAndHistoryStore(appCtx);
+            OfflineSpamEngine engine = OfflineSpamEngine.fromAssets(appCtx);
+            OfflineSpamEngine.PredictionResult result = engine.predict(text, sender, store);
+            store.addHistory(result, sender);
             if (result.isSpam) {
                 SpamAlertNotifier.notifySpamDetected(context, sender, text, result);
             }

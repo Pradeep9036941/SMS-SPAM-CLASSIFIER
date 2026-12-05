@@ -50,18 +50,38 @@ public final class TrainModel {
         Path dataDir = Path.of("data");
         Path modelDir = Path.of("models");
         Path dataFile = DatasetLoader.downloadAndExtract(dataDir);
-        trainAndSave(dataFile, modelDir);
+        trainAndSave(dataFile, dataDir.resolve("user_feedback.tsv"), modelDir);
         System.out.println("Training pipeline completed successfully.");
     }
 
     public static Map<String, Object> trainAndSave(Path dataFile, Path modelDir) throws IOException {
-        List<LabeledMessage> records = DatasetLoader.load(dataFile);
-        DatasetSplit split = DatasetLoader.stratifiedSplit(records, 0.2, 42L);
+        return trainAndSave(dataFile, null, modelDir);
+    }
 
-        System.out.println("\nVectorizing messages with TF-IDF (unigrams + bigrams)...");
-        int minDf = records.size() < 100 ? 1 : 2;
+    public static Map<String, Object> trainAndSave(
+        Path dataFile,
+        Path feedbackFile,
+        Path modelDir
+    ) throws IOException {
+        List<LabeledMessage> baseRecords = DatasetLoader.load(dataFile);
+        List<LabeledMessage> feedbackRecords = (feedbackFile != null && Files.exists(feedbackFile))
+            ? DatasetLoader.load(feedbackFile)
+            : List.of();
+        DatasetSplit split = DatasetLoader.stratifiedSplit(baseRecords, 0.2, 42L);
+
+        List<String> trainMessages = new ArrayList<>(split.trainMessages());
+        List<Integer> trainLabels = new ArrayList<>(split.trainLabels());
+        for (int repeat = 0; repeat < 3; repeat++) {
+            for (LabeledMessage fb : feedbackRecords) {
+                trainMessages.add(fb.message());
+                trainLabels.add(fb.label());
+            }
+        }
+
+        System.out.println("\nVectorizing messages with TF-IDF (unigrams + bigrams + structural signals)...");
+        int minDf = baseRecords.size() < 100 ? 1 : 2;
         TfidfVectorizer vectorizer = new TfidfVectorizer(new TextTokenizer(true), minDf, true);
-        List<Map<Integer, Double>> xTrain = vectorizer.fitTransform(split.trainMessages());
+        List<Map<Integer, Double>> xTrain = vectorizer.fitTransform(trainMessages);
         List<Map<Integer, Double>> xTest = vectorizer.transformAll(split.testMessages());
 
         List<Map.Entry<String, NaiveBayesClassifier>> candidates = List.of(
@@ -78,7 +98,7 @@ public final class TrainModel {
                 entry.getKey(),
                 entry.getValue(),
                 xTrain,
-                split.trainLabels(),
+                trainLabels,
                 xTest,
                 split.testLabels(),
                 vectorizer.getVocabularySize()

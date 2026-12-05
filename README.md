@@ -6,11 +6,11 @@
 
 ![Java](https://img.shields.io/badge/Java-17%2B-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-SDK%2034-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Accuracy](https://img.shields.io/badge/Accuracy-99.01%25-10B981?style=for-the-badge)
+![Accuracy](https://img.shields.io/badge/Accuracy-99.19%25-10B981?style=for-the-badge)
 ![Zero Dependencies](https://img.shields.io/badge/Core%20Engine-Zero%20External%20Libs-8B5CF6?style=for-the-badge)
 
 <p>
-  An end-to-end AI-powered SMS &amp; message spam detection system built entirely in <b>pure Java</b> — featuring a custom TF-IDF + Multinomial Naive Bayes engine trained on the <b>UCI SMS Spam Collection</b> (5,574 messages) with <b>99.01% accuracy</b>, a built-in interactive web dashboard, and an offline Android mobile app with optional live SMS shield alerts.
+  An end-to-end AI-powered SMS &amp; message spam detection system built entirely in <b>pure Java</b> — featuring a custom TF-IDF + Multinomial Naive Bayes engine trained on the <b>UCI SMS Spam Collection</b> (5,574 messages) with <b>99.19% accuracy</b>, phishing URL analysis, live feedback retraining, a built-in interactive web dashboard, and an offline Android mobile app with Share-to-Scan &amp; live SMS shield alerts.
 </p>
 
 </div>
@@ -19,11 +19,14 @@
 
 ## ✨ Key Highlights
 
-- **Pure-Java NLP & ML Engine (Zero External Dependencies):** Custom tokenizer (URL normalization, English stop-word filtering, unigrams & bigrams), sublinear L2-normalized `TfidfVectorizer`, and Multinomial / Complement Naive Bayes classifiers.
-- **99.01% Holdout Accuracy:** Automated training pipeline (`TrainModel`) benchmarks multiple classifiers and exports the best model along with evaluation metrics.
-- **Explainable AI Signals:** Every prediction breaks down **Spam vs. Safe probabilities**, **Risk Level** (`High` / `Medium` / `Low`), and the **top trigger tokens** that drove the classification.
-- **Glassmorphism Web App (`SpamWebServer`):** Built on JDK's `com.sun.net.httpserver.HttpServer` with **Single Message**, **Batch Analyzer**, and **Model Insights** tabs.
-- **Offline Android App (`android-app/`):** Material 3 dark UI bundling `spam_classifier.ser` directly in `assets/` for instant offline detection, plus an optional **Auto SMS Shield** (`BroadcastReceiver`) that scans incoming texts and sends local spam alerts.
+- **Pure-Java NLP & ML Engine (Zero External Dependencies):** Custom tokenizer (URL/phone/money/caps meta-tokens, leetspeak de-obfuscation, English stop-word filtering, unigrams & bigrams), sublinear L2-normalized `TfidfVectorizer`, and Multinomial / Complement Naive Bayes classifiers.
+- **99.19% Holdout Accuracy:** Automated training pipeline (`TrainModel`) benchmarks multiple classifiers and exports the best model along with evaluation metrics.
+- **Phishing Link & URL Scanner (`UrlPhishingAnalyzer`):** Detects raw IP links, URL shorteners (`bit.ly`, `tinyurl`), `@` credential tricks, risky TLDs, and phishing path keywords.
+- **Spam Category Tagging (`SpamCategoryClassifier`):** Classifies threats into *Banking / KYC / OTP Phishing*, *Prize / Lottery / Reward Scam*, *Job / Loan / Money Scam*, or *Promotional / Marketing Spam*.
+- **CSV / TXT Bulk Upload & Export:** Upload `.csv` or `.txt` files in the web dashboard and download a classified `.csv` scan report.
+- **Active Learning & Live Retraining:** Flag wrong predictions (`Mark as Spam` / `Mark as Safe`) to save corrections into `data/user_feedback.tsv` and retrain the live model with one click.
+- **Sender Allowlist / Blocklist & Persistent History:** Manage trusted senders and blocked keywords/domains across both Web and Android.
+- **Offline Android App (`android-app/`):** Material 3 dark UI bundling `spam_classifier.ser` in `assets/` with **Share-to-Scan (`ACTION_SEND`)** from WhatsApp/Messages/Gmail and optional **Auto SMS Shield** (`BroadcastReceiver`).
 
 ---
 
@@ -58,10 +61,10 @@ Evaluated on a 20% stratified holdout test split (`1,114` messages from `5,574` 
 
 | Classifier | Accuracy | Precision | Recall | F1 Score | False Positives | False Negatives |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Multinomial Naive Bayes (`alpha=0.1`)** 🏆 | **99.01%** | **99.29%** | **93.29%** | **96.20%** | **1** | **10** |
-| Multinomial Naive Bayes (`alpha=0.5`) | 98.29% | 100.00% | 87.25% | 93.19% | 0 | 19 |
-| Multinomial Naive Bayes (`alpha=1.0`) | 98.03% | 100.00% | 85.23% | 92.03% | 0 | 22 |
-| Complement Naive Bayes (`alpha=0.5`) | 97.85% | 89.31% | 95.30% | 92.21% | 17 | 7 |
+| **Multinomial Naive Bayes (`alpha=0.1`)** 🏆 | **99.19%** | **99.30%** | **94.63%** | **96.91%** | **1** | **8** |
+| Multinomial Naive Bayes (`alpha=0.5`) | 98.92% | 100.00% | 91.95% | 95.81% | 0 | 19 |
+| Multinomial Naive Bayes (`alpha=1.0`) | 98.29% | 100.00% | 87.25% | 93.19% | 0 | 22 |
+| Complement Naive Bayes (`alpha=0.5`) | 98.47% | 93.42% | 95.30% | 94.35% | 10 | 7 |
 
 ---
 
@@ -149,10 +152,14 @@ You can also open the `android-app/` folder directly in **Android Studio** and c
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/health` | Service and model readiness check |
+| `GET` | `/health` | Service, model readiness, and feedback count check |
 | `GET` | `/api/metrics` | Accuracy, precision, recall, F1, confusion matrix & top keywords |
-| `POST` | `/predict` | Classify a single message (`{"message": "..."}`) |
+| `POST` | `/predict` | Classify a single message (`{"message": "...", "sender": "..."}`) |
 | `POST` | `/predict-batch` | Classify multiple messages (`{"messages": ["...", "..."]}` or newline text) |
+| `POST` | `/api/feedback` | Save a user correction (`{"message": "...", "is_spam": true\|false}`) |
+| `POST` | `/api/retrain` | Retrain the model live including `data/user_feedback.tsv` |
+| `GET` / `POST` | `/api/rules` | View, add, or remove Allowlist / Blocklist rules |
+| `GET` / `DELETE` | `/api/history` | Fetch or clear persistent scan history |
 
 ---
 

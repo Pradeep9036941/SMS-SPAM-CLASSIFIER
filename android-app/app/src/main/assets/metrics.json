@@ -1,15 +1,15 @@
 {
-  "trained_at": "2026-12-05T09:26:20.715471100Z",
+  "trained_at": "2026-12-05T10:32:54.489855200Z",
   "selected_model": "Multinomial Naive Bayes (alpha=0.1)",
-  "accuracy": 99.01,
-  "precision": 99.29,
-  "recall": 93.29,
-  "f1_score": 96.2,
+  "accuracy": 99.19,
+  "precision": 99.3,
+  "recall": 94.63,
+  "f1_score": 96.91,
   "confusion_matrix": {
     "tn": 964,
     "fp": 1,
-    "fn": 10,
-    "tp": 139
+    "fn": 8,
+    "tp": 141
   },
   "dataset": {
     "source": "UCI SMS Spam Collection",
@@ -18,20 +18,29 @@
     "ham_messages": 4827,
     "train_size": 4460,
     "test_size": 1114,
-    "vocabulary_size": 8237
+    "vocabulary_size": 8713
   },
   "candidates": [
     {
       "name": "Multinomial Naive Bayes (alpha=0.1)",
-      "accuracy": 99.01,
-      "precision": 99.29,
-      "recall": 93.29,
-      "f1_score": 96.2,
+      "accuracy": 99.19,
+      "precision": 99.3,
+      "recall": 94.63,
+      "f1_score": 96.91,
       "false_positives": 1,
-      "false_negatives": 10
+      "false_negatives": 8
     },
     {
       "name": "Multinomial Naive Bayes (alpha=0.5)",
+      "accuracy": 98.92,
+      "precision": 100.0,
+      "recall": 91.95,
+      "f1_score": 95.81,
+      "false_positives": 0,
+      "false_negatives": 12
+    },
+    {
+      "name": "Multinomial Naive Bayes (alpha=1.0)",
       "accuracy": 98.29,
       "precision": 100.0,
       "recall": 87.25,
@@ -40,38 +49,29 @@
       "false_negatives": 19
     },
     {
-      "name": "Multinomial Naive Bayes (alpha=1.0)",
-      "accuracy": 98.03,
-      "precision": 100.0,
-      "recall": 85.23,
-      "f1_score": 92.03,
-      "false_positives": 0,
-      "false_negatives": 22
-    },
-    {
       "name": "Complement Naive Bayes (alpha=0.5)",
-      "accuracy": 97.85,
-      "precision": 89.31,
+      "accuracy": 98.47,
+      "precision": 93.42,
       "recall": 95.3,
-      "f1_score": 92.21,
-      "false_positives": 17,
+      "f1_score": 94.35,
+      "false_positives": 10,
       "false_negatives": 7
     }
   ],
   "top_keywords": {
     "spam": [
+      "__has_phone__",
       "claim",
       "prize",
+      "150p isop",
       "150p",
+      "isop",
       "18",
       "16",
       "tone",
-      "guaranteed",
       "ringtone",
-      "1000",
       "500",
-      "cs",
-      "urgent !"
+      "guaranteed"
     ],
     "ham": [
       "gt",

@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+if (project.hasProperty('customBuildDir')) {
+    layout.buildDirectory.set(file(project.property('customBuildDir')))
+}
+
 android {
     namespace 'com.spamdetector.app'
     compileSdk 34

@@ -119,6 +119,18 @@ public final class DatasetLoader {
         return records;
     }
 
+    public static List<LabeledMessage> loadWithFeedback(Path dataFile, Path feedbackFile) throws IOException {
+        List<LabeledMessage> combined = new ArrayList<>(load(dataFile));
+        if (feedbackFile != null && Files.exists(feedbackFile)) {
+            List<LabeledMessage> feedback = load(feedbackFile);
+            // Weight user-corrected feedback slightly higher so new patterns take effect cleanly.
+            for (int i = 0; i < 3; i++) {
+                combined.addAll(feedback);
+            }
+        }
+        return combined;
+    }
+
     public static DatasetSplit stratifiedSplit(List<LabeledMessage> records, double testRatio, long seed) {
         List<LabeledMessage> ham = new ArrayList<>();
         List<LabeledMessage> spam = new ArrayList<>();

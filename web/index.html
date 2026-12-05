@@ -15,9 +15,9 @@
 
     <main class="container">
         <header class="header">
-            <div class="pill">Java NLP + Naive Bayes Classifier</div>
+            <div class="pill">Java NLP + Phishing Guard + Naive Bayes</div>
             <h1>AI Spam Detection System</h1>
-            <p>Real-time SMS &amp; message threat analysis powered by TF-IDF &amp; Naive Bayes in pure Java</p>
+            <p>Type any custom message, scan phishing links, bulk-check CSV/TXT files, and retrain live in pure Java</p>
         </header>
 
         <section class="metrics-strip" id="metricsStrip" aria-label="Model Performance">
@@ -42,7 +42,8 @@
         <section class="glass-panel">
             <div class="tabs" role="tablist">
                 <button class="tab-btn active" data-tab="single" role="tab" aria-selected="true">Single Message</button>
-                <button class="tab-btn" data-tab="batch" role="tab" aria-selected="false">Batch Analyzer</button>
+                <button class="tab-btn" data-tab="batch" role="tab" aria-selected="false">Batch &amp; CSV</button>
+                <button class="tab-btn" data-tab="rules" role="tab" aria-selected="false">Rules &amp; Retrain</button>
                 <button class="tab-btn" data-tab="insights" role="tab" aria-selected="false">Model Insights</button>
             </div>
 
@@ -51,13 +52,17 @@
                 <div class="samples-bar">
                     <span class="samples-label">Try sample:</span>
                     <button type="button" class="sample-chip spam" data-sample="URGENT! You have won a FREE $1,000 gift card. Reply CLAIM now or call 0800-555-0199 to collect your prize!">Spam Prize</button>
-                    <button type="button" class="sample-chip spam" data-sample="Your bank account has been suspended due to unusual login activity. Verify immediately at http://secure-verify-account.example">Phishing Alert</button>
+                    <button type="button" class="sample-chip spam" data-sample="Your bank KYC is suspended. Verify immediately at http://bit.ly/verify-kyc-now or account will be blocked!">Phishing Link</button>
                     <button type="button" class="sample-chip ham" data-sample="Hey, are we still meeting at 6 PM near the coffee shop? Let me know if you are running late.">Casual Text</button>
                     <button type="button" class="sample-chip ham" data-sample="Reminder: Your project review meeting is scheduled for tomorrow at 10:30 AM in Conference Room B.">Work Reminder</button>
                 </div>
 
+                <div class="sender-row">
+                    <input type="text" id="senderInput" class="text-input" placeholder="Optional sender (phone, email, or domain — checked against Allowlist/Blocklist)" />
+                </div>
+
                 <div class="input-group">
-                    <textarea id="messageInput" placeholder="Paste an SMS, notification, or email snippet here to check if it is spam..."></textarea>
+                    <textarea id="messageInput" placeholder="Type or paste any custom SMS, WhatsApp, or email message here to test whether it is Spam or Not Spam..."></textarea>
                     <div class="input-meta">
                         <span id="charCount">0 characters</span>
                         <button type="button" class="link-btn" id="clearBtn">Clear</button>
@@ -73,9 +78,14 @@
 
                 <div class="result-container" id="resultContainer">
                     <div class="result-header">
-                        <div class="result-badge" id="resultBadge">Result</div>
+                        <div class="badge-group">
+                            <div class="result-badge" id="resultBadge">Result</div>
+                            <span class="category-pill" id="categoryPill">Category</span>
+                        </div>
                         <span class="risk-pill" id="riskPill">Risk: --</span>
                     </div>
+
+                    <div class="rule-banner" id="ruleBanner"></div>
 
                     <div class="prob-grid">
                         <div class="prob-box">
@@ -98,27 +108,50 @@
                         </div>
                     </div>
 
+                    <div class="url-alert-box" id="urlAlertBox">
+                        <h4>URL &amp; Phishing Link Scanner</h4>
+                        <ul id="urlFindingsList"></ul>
+                    </div>
+
                     <div class="signals-section" id="signalsSection">
                         <h3>Key Signal Tokens</h3>
-                        <p class="signals-subtitle">Words and phrases in your message that influenced the decision:</p>
+                        <p class="signals-subtitle">Words, n-grams, and structural patterns that influenced the decision:</p>
                         <div class="signals-list" id="signalsList"></div>
+                    </div>
+
+                    <div class="feedback-bar" id="feedbackBar">
+                        <span>Wrong prediction? Help the AI learn:</span>
+                        <div class="feedback-actions">
+                            <button type="button" class="mini-btn spam-btn" id="markSpamBtn">Mark as Spam</button>
+                            <button type="button" class="mini-btn ham-btn" id="markHamBtn">Mark as Safe</button>
+                        </div>
+                        <span class="feedback-status" id="feedbackStatus"></span>
                     </div>
                 </div>
 
                 <div class="history-section" id="historySection">
                     <div class="history-header">
-                        <h3>Recent Checks</h3>
+                        <h3>Persistent Scan History</h3>
                         <button type="button" class="link-btn" id="clearHistoryBtn">Clear History</button>
                     </div>
                     <ul class="history-list" id="historyList"></ul>
                 </div>
             </div>
 
-            <!-- Batch Analyzer Tab -->
+            <!-- Batch & CSV Tab -->
             <div class="tab-panel" id="tab-batch">
-                <p class="panel-desc">Paste multiple messages (one per line) to classify them together.</p>
+                <p class="panel-desc">Upload a <code>.txt</code> or <code>.csv</code> file (or paste messages, one per line) and export the full scan report.</p>
+
+                <div class="upload-row">
+                    <label class="file-upload-label" for="batchFileInput">
+                        <span>Choose CSV / TXT File</span>
+                        <input type="file" id="batchFileInput" accept=".txt,.csv" />
+                    </label>
+                    <span id="batchFileName" class="samples-label">No file chosen</span>
+                </div>
+
                 <div class="input-group">
-                    <textarea id="batchInput" placeholder="Congratulations! You've won a free vacation. Call now!&#10;See you at dinner tonight at 7pm.&#10;URGENT: Verify your OTP immediately to avoid account lock."></textarea>
+                    <textarea id="batchInput" placeholder="Congratulations! You've won a free vacation. Call now!&#10;See you at dinner tonight at 7pm.&#10;URGENT: Verify your OTP at http://bit.ly/otp-check"></textarea>
                 </div>
                 <button class="btn" id="batchAnalyzeBtn" type="button">
                     <span id="batchBtnText">Analyze Batch</span>
@@ -127,19 +160,59 @@
                 <div class="error-banner" id="batchError" role="alert"></div>
 
                 <div class="batch-results" id="batchResults">
-                    <div class="batch-summary" id="batchSummary"></div>
+                    <div class="batch-toolbar">
+                        <div class="batch-summary" id="batchSummary"></div>
+                        <button type="button" class="mini-btn export-btn" id="exportCsvBtn">Download CSV Report</button>
+                    </div>
                     <div class="table-wrap">
                         <table class="results-table">
                             <thead>
                                 <tr>
                                     <th>Message</th>
                                     <th>Prediction</th>
+                                    <th>Category</th>
                                     <th>Confidence</th>
-                                    <th>Risk</th>
+                                    <th>URL Risk</th>
                                 </tr>
                             </thead>
                             <tbody id="batchTableBody"></tbody>
                         </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Rules & Retrain Tab -->
+            <div class="tab-panel" id="tab-rules">
+                <div class="retrain-card">
+                    <div>
+                        <h4>Active Learning &amp; Live Retraining</h4>
+                        <p class="panel-desc" style="margin-bottom:0">
+                            User corrections saved: <strong id="feedbackCountText">0</strong>. Retrain to immediately update the live model with your feedback.
+                        </p>
+                    </div>
+                    <button type="button" class="mini-btn export-btn" id="retrainBtn">Retrain AI Model</button>
+                </div>
+                <div class="status-banner" id="retrainStatus"></div>
+
+                <div class="rules-grid">
+                    <div class="rule-card">
+                        <h4>Trusted Senders (Allowlist)</h4>
+                        <p class="panel-desc">Senders matching this list are always marked Safe.</p>
+                        <div class="rule-input-row">
+                            <input type="text" id="allowInput" class="text-input" placeholder="e.g. mom, college.edu, +1555" />
+                            <button type="button" class="mini-btn ham-btn" id="addAllowBtn">Add</button>
+                        </div>
+                        <ul class="rule-list" id="allowList"></ul>
+                    </div>
+
+                    <div class="rule-card">
+                        <h4>Blocked Senders / Keywords</h4>
+                        <p class="panel-desc">Senders or words here are always flagged as Spam.</p>
+                        <div class="rule-input-row">
+                            <input type="text" id="blockInput" class="text-input" placeholder="e.g. promo-alert, bit.ly/scam" />
+                            <button type="button" class="mini-btn spam-btn" id="addBlockBtn">Add</button>
+                        </div>
+                        <ul class="rule-list" id="blockList"></ul>
                     </div>
                 </div>
             </div>

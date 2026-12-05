@@ -1,5 +1,6 @@
 const state = {
-    history: [],
+    lastPrediction: null,
+    lastBatchResults: [],
 };
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -7,7 +8,11 @@ document.addEventListener("DOMContentLoaded", () => {
     initSamples();
     initSingleAnalyzer();
     initBatchAnalyzer();
+    initRulesAndRetrain();
     loadMetrics();
+    loadHistory();
+    loadRules();
+    loadFeedbackCount();
 });
 
 function initTabs() {
@@ -43,6 +48,7 @@ function initSamples() {
 
 function initSingleAnalyzer() {
     const input = document.getElementById("messageInput");
+    const senderInput = document.getElementById("senderInput");
     const charCount = document.getElementById("charCount");
     const clearBtn = document.getElementById("clearBtn");
     const analyzeBtn = document.getElementById("analyzeBtn");
@@ -60,27 +66,33 @@ function initSingleAnalyzer() {
 
     clearBtn.addEventListener("click", () => {
         input.value = "";
+        senderInput.value = "";
         charCount.textContent = "0 characters";
         hideError("singleError");
         document.getElementById("resultContainer").style.display = "none";
     });
 
-    clearHistoryBtn.addEventListener("click", () => {
-        state.history = [];
-        renderHistory();
+    clearHistoryBtn.addEventListener("click", async () => {
+        await fetch("/api/history", { method: "DELETE" });
+        renderHistory([]);
     });
+
+    document.getElementById("markSpamBtn").addEventListener("click", () => submitFeedback(true));
+    document.getElementById("markHamBtn").addEventListener("click", () => submitFeedback(false));
 
     analyzeBtn.addEventListener("click", analyzeSingleMessage);
 }
 
 async function analyzeSingleMessage() {
     const message = document.getElementById("messageInput").value;
+    const sender = document.getElementById("senderInput").value;
     const btnText = document.getElementById("btnText");
     const loader = document.getElementById("loader");
     const analyzeBtn = document.getElementById("analyzeBtn");
     const resultContainer = document.getElementById("resultContainer");
 
     hideError("singleError");
+    document.getElementById("feedbackStatus").textContent = "";
 
     if (!message.trim()) {
         showError("singleError", "Please enter a message to analyze.");
@@ -94,7 +106,7 @@ async function analyzeSingleMessage() {
         const response = await fetch("/predict", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message }),
+            body: JSON.stringify({ message, sender }),
         });
         const data = await response.json();
 
@@ -103,8 +115,9 @@ async function analyzeSingleMessage() {
             return;
         }
 
+        state.lastPrediction = data;
         renderSingleResult(data);
-        addToHistory(data);
+        loadHistory();
     } catch (err) {
         showError("singleError", "Failed to connect to the server.");
     } finally {
@@ -115,11 +128,15 @@ async function analyzeSingleMessage() {
 function renderSingleResult(data) {
     const resultContainer = document.getElementById("resultContainer");
     const resultBadge = document.getElementById("resultBadge");
+    const categoryPill = document.getElementById("categoryPill");
     const riskPill = document.getElementById("riskPill");
+    const ruleBanner = document.getElementById("ruleBanner");
     const spamProbText = document.getElementById("spamProbText");
     const hamProbText = document.getElementById("hamProbText");
     const spamBar = document.getElementById("spamBar");
     const hamBar = document.getElementById("hamBar");
+    const urlAlertBox = document.getElementById("urlAlertBox");
+    const urlFindingsList = document.getElementById("urlFindingsList");
     const signalsList = document.getElementById("signalsList");
 
     if (data.is_spam) {
@@ -130,11 +147,31 @@ function renderSingleResult(data) {
         resultBadge.className = "result-badge badge-ham";
     }
 
+    categoryPill.textContent = data.category || "Uncategorized";
     riskPill.textContent = `Risk: ${data.risk_level} (${data.confidence})`;
     spamProbText.textContent = `${data.spam_probability}%`;
     hamProbText.textContent = `${data.ham_probability}%`;
     spamBar.style.width = `${data.spam_probability}%`;
     hamBar.style.width = `${data.ham_probability}%`;
+
+    if (data.rule_override) {
+        ruleBanner.textContent = `Applied rule override: ${data.rule_override}`;
+        ruleBanner.style.display = "block";
+    } else {
+        ruleBanner.style.display = "none";
+    }
+
+    urlFindingsList.innerHTML = "";
+    if (Array.isArray(data.urls) && data.urls.length > 0 && Array.isArray(data.url_findings) && data.url_findings.length > 0) {
+        data.url_findings.forEach((finding) => {
+            const li = document.createElement("li");
+            li.textContent = finding;
+            urlFindingsList.appendChild(li);
+        });
+        urlAlertBox.style.display = "block";
+    } else {
+        urlAlertBox.style.display = "none";
+    }
 
     signalsList.innerHTML = "";
     if (Array.isArray(data.top_signals) && data.top_signals.length > 0) {
@@ -155,31 +192,61 @@ function renderSingleResult(data) {
     resultContainer.style.display = "block";
 }
 
-function addToHistory(data) {
-    state.history.unshift(data);
-    if (state.history.length > 6) {
-        state.history.pop();
+async function submitFeedback(isSpam) {
+    if (!state.lastPrediction || !state.lastPrediction.message) return;
+    const statusEl = document.getElementById("feedbackStatus");
+    statusEl.textContent = "Saving...";
+
+    try {
+        const response = await fetch("/api/feedback", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                message: state.lastPrediction.message,
+                is_spam: isSpam,
+            }),
+        });
+        const data = await response.json();
+        if (response.ok) {
+            statusEl.textContent = `Saved! (${data.feedback_count} corrections ready to retrain)`;
+            document.getElementById("feedbackCountText").textContent = data.feedback_count;
+        } else {
+            statusEl.textContent = data.error || "Failed to save.";
+        }
+    } catch (err) {
+        statusEl.textContent = "Connection error.";
     }
-    renderHistory();
 }
 
-function renderHistory() {
+async function loadHistory() {
+    try {
+        const response = await fetch("/api/history");
+        if (!response.ok) return;
+        const data = await response.json();
+        renderHistory(data.history || []);
+    } catch (err) {
+        // Ignore
+    }
+}
+
+function renderHistory(items) {
     const section = document.getElementById("historySection");
     const list = document.getElementById("historyList");
     list.innerHTML = "";
 
-    if (state.history.length === 0) {
+    if (!items || items.length === 0) {
         section.style.display = "none";
         return;
     }
 
-    state.history.forEach((item) => {
+    items.slice(0, 8).forEach((item) => {
         const li = document.createElement("li");
         li.className = "history-item";
 
         const msg = document.createElement("span");
         msg.className = "history-msg";
-        msg.textContent = item.message;
+        const prefix = item.sender ? `[${item.sender}] ` : "";
+        msg.textContent = `${prefix}${item.message}`;
 
         const badge = document.createElement("span");
         badge.className = `history-badge ${item.is_spam ? "badge-spam" : "badge-ham"}`;
@@ -194,8 +261,28 @@ function renderHistory() {
 }
 
 function initBatchAnalyzer() {
+    const fileInput = document.getElementById("batchFileInput");
+    const batchInput = document.getElementById("batchInput");
+    const fileNameLabel = document.getElementById("batchFileName");
+
+    fileInput.addEventListener("change", async (event) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        fileNameLabel.textContent = file.name;
+        const text = await file.text();
+        if (file.name.toLowerCase().endsWith(".csv")) {
+            const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+            const cleaned = lines
+                .filter((line, idx) => !(idx === 0 && /^message\b/i.test(line)))
+                .map((line) => line.replace(/^"|"$/g, ""));
+            batchInput.value = cleaned.join("\n");
+        } else {
+            batchInput.value = text;
+        }
+    });
+
     document.getElementById("batchAnalyzeBtn").addEventListener("click", async () => {
-        const rawText = document.getElementById("batchInput").value;
+        const rawText = batchInput.value;
         const btn = document.getElementById("batchAnalyzeBtn");
         const btnText = document.getElementById("batchBtnText");
         const loader = document.getElementById("batchLoader");
@@ -205,7 +292,7 @@ function initBatchAnalyzer() {
         batchResults.style.display = "none";
 
         if (!rawText.trim()) {
-            showError("batchError", "Please paste at least one message.");
+            showError("batchError", "Please paste messages or upload a CSV/TXT file.");
             return;
         }
 
@@ -224,6 +311,7 @@ function initBatchAnalyzer() {
                 return;
             }
 
+            state.lastBatchResults = data.results || [];
             renderBatchResults(data);
         } catch (err) {
             showError("batchError", "Failed to connect to the server.");
@@ -231,6 +319,8 @@ function initBatchAnalyzer() {
             setLoading(btn, btnText, loader, false);
         }
     });
+
+    document.getElementById("exportCsvBtn").addEventListener("click", exportBatchCsv);
 }
 
 function renderBatchResults(data) {
@@ -249,8 +339,8 @@ function renderBatchResults(data) {
         const tr = document.createElement("tr");
 
         const tdMsg = document.createElement("td");
-        tdMsg.textContent = item.message.length > 90
-            ? `${item.message.slice(0, 90)}...`
+        tdMsg.textContent = item.message.length > 80
+            ? `${item.message.slice(0, 80)}...`
             : item.message;
 
         const tdPred = document.createElement("td");
@@ -259,20 +349,166 @@ function renderBatchResults(data) {
         badge.textContent = item.prediction;
         tdPred.appendChild(badge);
 
+        const tdCat = document.createElement("td");
+        tdCat.textContent = item.category || "--";
+
         const tdConf = document.createElement("td");
         tdConf.textContent = item.confidence;
 
-        const tdRisk = document.createElement("td");
-        tdRisk.textContent = item.risk_level;
+        const tdUrl = document.createElement("td");
+        tdUrl.textContent = item.has_suspicious_url ? `Suspicious (${item.url_risk_score})` : "Clean";
 
         tr.appendChild(tdMsg);
         tr.appendChild(tdPred);
+        tr.appendChild(tdCat);
         tr.appendChild(tdConf);
-        tr.appendChild(tdRisk);
+        tr.appendChild(tdUrl);
         tbody.appendChild(tr);
     });
 
     batchResults.style.display = "block";
+}
+
+function exportBatchCsv() {
+    if (!state.lastBatchResults || state.lastBatchResults.length === 0) return;
+    const headers = ["message", "prediction", "category", "confidence", "risk_level", "url_risk_score"];
+    const rows = [headers.join(",")];
+
+    state.lastBatchResults.forEach((item) => {
+        const vals = [
+            item.message,
+            item.prediction,
+            item.category || "",
+            item.confidence,
+            item.risk_level,
+            String(item.url_risk_score ?? 0),
+        ].map((v) => `"${String(v).replace(/"/g, '""')}"`);
+        rows.push(vals.join(","));
+    });
+
+    const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "spam_scan_report.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+}
+
+function initRulesAndRetrain() {
+    document.getElementById("addAllowBtn").addEventListener("click", () => addRule("allow", "allowInput"));
+    document.getElementById("addBlockBtn").addEventListener("click", () => addRule("block", "blockInput"));
+    document.getElementById("retrainBtn").addEventListener("click", triggerRetrain);
+}
+
+async function loadFeedbackCount() {
+    try {
+        const resp = await fetch("/api/feedback");
+        if (!resp.ok) return;
+        const data = await resp.json();
+        document.getElementById("feedbackCountText").textContent = data.feedback_count ?? 0;
+    } catch (err) {
+        // Ignore
+    }
+}
+
+async function triggerRetrain() {
+    const btn = document.getElementById("retrainBtn");
+    const status = document.getElementById("retrainStatus");
+    btn.disabled = true;
+    btn.textContent = "Retraining...";
+    status.style.display = "none";
+
+    try {
+        const resp = await fetch("/api/retrain", { method: "POST" });
+        const data = await resp.json();
+        if (resp.ok) {
+            status.textContent = `Model retrained successfully! Accuracy: ${data.metrics.accuracy}% (Feedback samples included: ${data.feedback_count})`;
+            status.style.display = "block";
+            loadMetrics();
+        } else {
+            status.textContent = data.error || "Retraining failed.";
+            status.style.display = "block";
+        }
+    } catch (err) {
+        status.textContent = "Failed to connect to server.";
+        status.style.display = "block";
+    } finally {
+        btn.disabled = false;
+        btn.textContent = "Retrain AI Model";
+    }
+}
+
+async function loadRules() {
+    try {
+        const resp = await fetch("/api/rules");
+        if (!resp.ok) return;
+        renderRules(await resp.json());
+    } catch (err) {
+        // Ignore
+    }
+}
+
+async function addRule(type, inputId) {
+    const input = document.getElementById(inputId);
+    const value = input.value.trim();
+    if (!value) return;
+
+    const resp = await fetch("/api/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "add", type, value }),
+    });
+    if (resp.ok) {
+        input.value = "";
+        renderRules(await resp.json());
+    }
+}
+
+async function removeRule(type, value) {
+    const resp = await fetch("/api/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "remove", type, value }),
+    });
+    if (resp.ok) {
+        renderRules(await resp.json());
+    }
+}
+
+function renderRules(data) {
+    renderRuleList("allowList", data.allowlist || [], "allow");
+    renderRuleList("blockList", data.blocklist || [], "block");
+}
+
+function renderRuleList(listId, items, type) {
+    const ul = document.getElementById(listId);
+    ul.innerHTML = "";
+    if (items.length === 0) {
+        const empty = document.createElement("li");
+        empty.className = "samples-label";
+        empty.textContent = "None configured.";
+        ul.appendChild(empty);
+        return;
+    }
+
+    items.forEach((val) => {
+        const li = document.createElement("li");
+        li.className = "rule-item";
+
+        const span = document.createElement("span");
+        span.textContent = val;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "link-btn";
+        btn.textContent = "Remove";
+        btn.addEventListener("click", () => removeRule(type, val));
+
+        li.appendChild(span);
+        li.appendChild(btn);
+        ul.appendChild(li);
+    });
 }
 
 async function loadMetrics() {
